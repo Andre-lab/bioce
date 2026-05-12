@@ -49,6 +49,8 @@ python -m pytest tests/test_pystan_smoke.py -q
 
 The first test only checks **warmup vs sampling split** logic and passes without PyStan. The other two tests **compile and sample** a tiny model; if `pystan` is missing they are **skipped** (pytest exit code 0). With PyStan installed, all three tests should pass.
 
+Some httpstan builds reject sampler options such as ``parallel_chains`` or ``show_progress``; ``stan_run.build_and_sample`` then retries with only ``num_chains``, ``num_warmup``, and ``num_samples`` (parallelism and progress follow backend defaults).
+
 `pytest.ini` in the repo root sets `pythonpath = .` so `stan_run` imports work without installing the package.
 
 ## Problems with installation on OSX 10.14 (Mojave)

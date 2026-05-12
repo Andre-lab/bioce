@@ -32,9 +32,10 @@ def build_and_sample(
     Parameters
     ----------
     njobs
-        Upper bound on parallel chains (passed as ``parallel_chains`` when supported).
+        When the backend supports it, may map to parallel chain execution; ignored if
+        the installed httpstan rejects ``parallel_chains`` (falls back to defaults).
     show_progress
-        If False, attempts to silence progress output (CmdStan ``show_progress``).
+        When supported, passed to the sampler; ignored if the backend has no such field.
     """
     import stan
 
@@ -42,22 +43,31 @@ def build_and_sample(
     posterior = stan.build(
         model_code, data=data, random_seed=random_seed
     )
-    kwargs: dict = {
+    base_kwargs = {
         "num_chains": int(chains),
         "num_warmup": num_warmup,
         "num_samples": num_samples,
     }
-    if njobs is not None and njobs > 0:
-        kwargs["parallel_chains"] = min(int(chains), int(njobs))
+    optional = {}
+    if njobs is not None and int(njobs) > 0:
+        optional["parallel_chains"] = min(int(chains), int(njobs))
     if not show_progress:
-        kwargs["show_progress"] = False
+        optional["show_progress"] = False
+
+    kwargs = {**base_kwargs, **optional}
     try:
         return posterior.sample(**kwargs)
-    except TypeError:
-        # Older CmdStan backends may not support all kwargs.
-        kwargs.pop("parallel_chains", None)
-        kwargs.pop("show_progress", None)
-        return posterior.sample(**kwargs)
+    except (TypeError, ValueError) as exc:
+        err = str(exc).lower()
+        # Newer httpstan / PyStan backends reject some CmdStan kwargs (ValueError) or
+        # raise TypeError for unexpected keywords.
+        if optional and (
+            "unknown field" in err
+            or "unexpected keyword" in err
+            or "got an unexpected keyword" in err
+        ):
+            return posterior.sample(**base_kwargs)
+        raise
 
 
 def plot_parameter_marginals(fit, par: str, filename: str, dpi: int = 300) -> None:
