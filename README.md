@@ -32,6 +32,25 @@ python variationalBayesian.py –-help
 ```
 If you see no errors but options menu pops up, you are good to go.
 
+### PyStan 3 (full Bayesian inference)
+
+Complete Bayesian sampling (`fullBayesian.py`, `fullBayesianTR.py`) uses **PyStan 3**:
+install the **`pystan`** package from pip (inside the activated conda env the `bioce.yml` `pip` section already requests `pystan>=3.9,<4`). In code this appears as **`import stan`** (not `import pystan`). See the [PyStan upgrading guide](https://pystan.readthedocs.io/en/latest/upgrading.html).
+
+**Platforms:** PyStan 3 is supported on **Linux and macOS** only (not Windows).
+
+**Smoke test** (checks that `stan` compiles and samples, and that `stan_run` / `stan_utility` run):
+
+```bash
+pip install pytest
+cd /path/to/bioce
+python -m pytest tests/test_pystan_smoke.py -q
+```
+
+The first test only checks **warmup vs sampling split** logic and passes without PyStan. The other two tests **compile and sample** a tiny model; if `pystan` is missing they are **skipped** (pytest exit code 0). With PyStan installed, all three tests should pass.
+
+`pytest.ini` in the repo root sets `pythonpath = .` so `stan_run` imports work without installing the package.
+
 ## Problems with installation on OSX 10.14 (Mojave)
 There is a known issue with xcode installation on OSX 10.14 (Mojave)
 If you see the following error:

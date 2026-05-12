@@ -8,10 +8,6 @@ from __future__ import annotations
 
 from typing import Any, Optional, Tuple
 
-import numpy as np
-
-import stan
-
 
 def iterations_to_warmup_and_samples(iterations: int) -> Tuple[int, int]:
     """Match PyStan 2 default split: ``warmup = iter // 2``, sampling = remainder."""
@@ -40,6 +36,8 @@ def build_and_sample(
     show_progress
         If False, attempts to silence progress output (CmdStan ``show_progress``).
     """
+    import stan
+
     num_warmup, num_samples = iterations_to_warmup_and_samples(iterations)
     posterior = stan.build(
         model_code, data=data, random_seed=random_seed
@@ -65,6 +63,7 @@ def build_and_sample(
 def plot_parameter_marginals(fit, par: str, filename: str, dpi: int = 300) -> None:
     """Histogram of each scalar component of ``par`` (similar spirit to PyStan 2 ``fit.plot``)."""
     import matplotlib.pyplot as plt
+    import numpy as np
 
     arr = np.asarray(fit[par])
     if arr.ndim == 1:
