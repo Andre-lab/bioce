@@ -11,6 +11,6 @@ dependencies:
 - swig
 - gsl
 - pip:
-  - pystan
+  - "pystan>=3.9,<4"
   - pandas
   - git+https://github.com/emblsaxs/sasciftools.git

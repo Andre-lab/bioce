@@ -11,10 +11,9 @@ import os
 import optparse
 
 import numpy as np
-import pystan
 import psisloo
-import matplotlib.pyplot as plt
 import stan_utility
+import stan_run
 
 from statistics import calculateChiCrysol, calculateChemShiftsChi, JensenShannonDiv, waic, mean_for_weights, me_log_lik
 from stan_models import stan_code, stan_code_CS, stan_code_EP, stan_code_EP_CS, \
@@ -39,23 +38,20 @@ def execute_stan(experimental, simulated, priors, iterations, chains, njobs):
             "n_structures" : np.shape(simulated)[1],
             "priors":priors}
 
-    #sm = pystan.StanModel(model_code=stan_code+psisloo_quanities)
-    sm = pystan.StanModel(model_code=stan_code)
-    fit = sm.sampling(data=stan_dat, iter=iterations, chains=chains,
-                      n_jobs=njobs, sample_file="saved_samples.txt")
+    fit = stan_run.build_and_sample(
+        stan_code,
+        stan_dat,
+        iterations,
+        chains,
+        njobs=njobs,
+    )
 
-    #initial_values = [{"weight[0]":0.05, "weight[1]":0.1, "weight[2]":0.15,
+    # initial_values = [{"weight[0]":0.05, "weight[1]":0.1, "weight[2]":0.15,
     #                   "weight[3]":0.3, "weight[4]":0.4, "scale":1}]
-    #fit = sm.optimizing(data=stan_dat, init=initial_values, algorithm="BFGS")
+    # PyStan 3 does not expose optimizing(); use CmdStanPy if needed.
 
-    fig = fit.plot(pars="weights")
-    #ax.set_color_cycle(['red', 'black', 'yellow', 'green', 'blue'])
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_weights.png", dpi=300)
-
-    fig = fit.plot(pars="scale")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_scale.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "weights", "stan_weights.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "scale", "stan_scale.png", dpi=300)
 
     #np.savetxt("target_curve_full.csv", fit.summary()['summary'][-869:-1][:,:2])
     return fit
@@ -79,20 +75,15 @@ def execute_stan_EP(experimental, simulated, priors, iterations, chains, njobs):
             "n_measures" : np.shape(experimental)[0],
             "n_structures" : np.shape(simulated)[1],
             "energy_priors":priors}
-    sm = pystan.StanModel(model_code=stan_code_EP)
-    fit = sm.sampling(data=stan_dat, iter=iterations, chains=chains, n_jobs=njobs, sample_file="saved_samples.txt")
+    fit = stan_run.build_and_sample(
+        stan_code_EP, stan_dat, iterations, chains, njobs=njobs
+    )
 
-    fig = fit.plot(pars="weights")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_weights_EP.png", dpi=300)
-
-    fig = fit.plot(pars="boltzmann_shift")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_boltzmann_EP.png", dpi=300)
-
-    fig = fit.plot(pars="scale")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_scale_EP.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "weights", "stan_weights_EP.png", dpi=300)
+    stan_run.plot_parameter_marginals(
+        fit, "boltzmann_shift", "stan_boltzmann_EP.png", dpi=300
+    )
+    stan_run.plot_parameter_marginals(fit, "scale", "stan_scale_EP.png", dpi=300)
 
 
     return fit
@@ -126,20 +117,15 @@ def execute_stan_EP_CS(experimental, simulated, priors,
             "n_structures" : np.shape(simulated)[1],
             "energy_priors":priors}
 
-    sm = pystan.StanModel(model_code=stan_code_EP_CS)
-    fit = sm.sampling(data=stan_dat, iter=iterations, chains=chains, n_jobs=njobs, sample_file="saved_samples.txt")
+    fit = stan_run.build_and_sample(
+        stan_code_EP_CS, stan_dat, iterations, chains, njobs=njobs
+    )
 
-    fig = fit.plot(pars="weights")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_weights_EP_CS.png", dpi=300)
-
-    fig = fit.plot(pars="boltzmann_shift")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_boltzmann_EP_CS.png", dpi=300)
-
-    fig = fit.plot(pars="scale")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_scale_EP_CS.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "weights", "stan_weights_EP_CS.png", dpi=300)
+    stan_run.plot_parameter_marginals(
+        fit, "boltzmann_shift", "stan_boltzmann_EP_CS.png", dpi=300
+    )
+    stan_run.plot_parameter_marginals(fit, "scale", "stan_scale_EP_CS.png", dpi=300)
 
     return fit
 
@@ -172,16 +158,12 @@ def execute_stan_CS(experimental, simulated, priors,
             "n_structures" : np.shape(simulated)[1],
             "priors":priors}
 
-    sm = pystan.StanModel(model_code=stan_code_CS)
-    fit = sm.sampling(data=stan_dat, iter=iterations, chains=chains, n_jobs=njobs, sample_file="saved_samples.txt")
+    fit = stan_run.build_and_sample(
+        stan_code_CS, stan_dat, iterations, chains, njobs=njobs
+    )
 
-    fig = fit.plot(pars="weights")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_weights_CS.png", dpi=300)
-
-    fig = fit.plot(pars="scale")
-    fig.subplots_adjust(wspace=0.8)
-    fig.savefig("stan_scale.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "weights", "stan_weights_CS.png", dpi=300)
+    stan_run.plot_parameter_marginals(fit, "scale", "stan_scale.png", dpi=300)
     return fit
 
 def execute_bws(experimental, simulated, priors, file_names, threshold,
@@ -215,7 +197,7 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
     last_loo = None
     last_waic = None
     model_comp_diff = 1
-    sm = pystan.StanModel(model_code=stan_code+psisloo_quanities)
+    model_code_bws = stan_code + psisloo_quanities
 
     iteration = 0
     repeat_iteration = 0
@@ -234,15 +216,16 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
             "n_structures" : n_structures,
             "priors" : alphas}
 
-        fit = sm.sampling(data=stan_dat, iter=iterations, chains=chains,
-                          n_jobs=njobs)
+        fit = stan_run.build_and_sample(
+            model_code_bws, stan_dat, iterations, chains, njobs=njobs
+        )
 
         #Calculating psis loo
-        stan_chain=fit.extract()
+        loglikes = np.asarray(fit["loglikes"]).T
 
         #If less than 100 models start psisloo otherwise waic
         if n_structures < structure_cutoff:
-            current_loo = psisloo.psisloo(stan_chain['loglikes'])
+            current_loo = psisloo.psisloo(loglikes)
             log_file.write("greater than 0.5 ")
             log_file.write(str(current_loo.print_summary()[0])+"\n")
             log_file.write("greater than 1 ")
@@ -254,7 +237,7 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
                 log_file.write(str(model_comp['diff'])+"\n")
                 log_file.write(str(model_comp['se_diff'])+"\n")
         else:
-            current_waic = waic(stan_chain['loglikes'])
+            current_waic = waic(loglikes)
             if last_waic:
                 model_comp_diff = current_waic - last_waic
                 log_file.write("WAIC model comparison: \n")
@@ -279,15 +262,15 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
         else:
             last_waic = current_waic
         repeat_iteration = 0
-        current_weights = fit.summary()['summary'][:,0][:n_structures]
+        current_weights = np.asarray(fit["weights"]).mean(axis=1)
         sim_curves = sim_curves[:,current_weights>threshold]
         alphas = alphas[current_weights>threshold]
         n_structures = np.shape(sim_curves)[1]
         file_names = file_names[current_weights>threshold]
         #np.savetxt("fit.txt",fit.summary()['summary'][:,0],delimiter=" ")
-        fig = fit.plot()
-        fig.subplots_adjust(wspace=0.8)
-        fig.savefig("stan_fit_"+str(iteration)+".png",  dpi=300)
+        stan_run.plot_parameter_marginals(
+            fit, "weights", "stan_fit_" + str(iteration) + ".png", dpi=300
+        )
         bayesian_weights, jsd, crysol_chi2 = calculate_stats(fit,
                                         experimental, simulated)
         log_file.write("JSD: "+str(jsd))
@@ -329,32 +312,23 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
 def calculate_stats(fit, experimental, simulated, cs_simulated=None,
                     cs_rms=None, cs_experimental=None):
     """
-    Calculates statistics based on stan model
+    Calculates statistics based on stan model (PyStan 3 ``stan`` fit).
     :param fit:
     :return:
     """
-    #la = fit.extract(permuted=True)  # return a dictionary of arrays
-    #mu = la['weights']
+    weights_draws = np.asarray(fit["weights"])
+    if weights_draws.ndim == 1:
+        weights_draws = weights_draws.reshape(1, -1)
+    n_struct = np.shape(simulated)[1]
+    weights_draws = weights_draws[:n_struct, :]
+    n_draws = weights_draws.shape[1]
+    bayesian_weights = weights_draws.mean(axis=1)
 
-    ## return an array of three dimensions: iterations, chains, parameters
-    results_array = fit.extract(permuted=False, inc_warmup=False)
-
-    nsamples = 0
     jsd_sum = 0.0
-    bayesian_weights = np.zeros(np.shape(simulated)[1])
-    for iteration in results_array:
-        for parameters in iteration:
-            current_weights = parameters[:np.shape(simulated)[1]]
-            bayesian_weights+=current_weights
-            nsamples+=1
-    bayesian_weights=bayesian_weights/nsamples
-
-    for iteration in results_array:
-        for parameters in iteration:
-            current_weights = parameters[:np.shape(simulated)[1]]
-            jsd_sum+=JensenShannonDiv(current_weights, bayesian_weights)
-    jsd = (np.sqrt(jsd_sum/nsamples))
-
+    for j in range(n_draws):
+        current_weights = weights_draws[:, j]
+        jsd_sum += JensenShannonDiv(current_weights, bayesian_weights)
+    jsd = np.sqrt(jsd_sum / n_draws)
 
     crysol_chi2 = calculateChiCrysol(np.dot(bayesian_weights,
                             np.transpose(simulated)), experimental[:,1],
@@ -365,8 +339,8 @@ def calculate_stats(fit, experimental, simulated, cs_simulated=None,
     except:
         chemical_shifts_on = False
 
-    scale = fit.summary(pars='scale')['summary'][0][0]
-    print("Scale from summary", scale)
+    scale = float(np.mean(np.asarray(fit["scale"])))
+    print("Scale from posterior mean", scale)
     combine_curve(experimental, simulated, bayesian_weights, scale)
 
     if chemical_shifts_on:

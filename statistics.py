@@ -64,17 +64,14 @@ def JensenShannonDiv(weights_a, weights_b):
 
 def mean_for_weights(fit):
     """
-    Calculation mean weight from stan fitting object
+    Calculation mean weight from stan fitting object (PyStan 3 ``stan`` fit).
     :param fit: stan fit model
     :return:
     """
-    stan_chain = fit.extract()
-    weights = stan_chain["weights"]
-    vlen = np.shape(weights)
-    mean_weights = []
-    for ind in range(vlen[1]):
-        mean_weights.append(np.mean(weights[:,ind]))
-    return mean_weights
+    weights = np.asarray(fit["weights"])
+    if weights.ndim == 1:
+        weights = weights.reshape(1, -1)
+    return list(np.mean(weights, axis=1))
 
 def me_log_lik(fit):
     """
@@ -82,8 +79,7 @@ def me_log_lik(fit):
     :param log_lik:
     :return:
     """
-    stan_chain = fit.extract()
-    log_lik = stan_chain["loglikes"]
+    log_lik = np.asarray(fit["loglikes"]).T
     return np.sum(np.mean(log_lik, axis=1))
 
 
