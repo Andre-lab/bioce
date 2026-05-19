@@ -119,6 +119,56 @@ which graphically ilustrated distribution of population weights (shown below) an
 3. Script also returns text file containing Q vector, experimental intensity,
 model intensity and experimental error.
 
+### Streamlit web app (SciLifeLab Serve)
+
+A browser UI runs the full PDB → observables → Stan pipeline:
+
+```bash
+pip install streamlit biopython "pystan>=3.9,<4"
+streamlit run app.py
+```
+
+Upload PDBs (or zip), experimental SAXS / HDX / XL files, and run inference. See `serve/SERVE.md` for Docker deployment on [SciLifeLab Serve](https://serve.scilifelab.se/docs/).
+
+SAXS from PDB requires **FoXS** or **Pepsi-SAXS** on `PATH`. HDX and XL use **BioPython** (peptide SASA proxy and Cα distances).
+
+### HDX-MS and XL-MS (multimodal inference)
+
+Ensemble-averaged HDX uptake and probabilistic XL-MS distance restraints can be combined with SAXS (or used alone) via `fullBayesianMultimodal.py`. Per-conformer observables must be precomputed (e.g. protection factors or Cα distances); Stan multiplies independent likelihoods over a shared `simplex` weight vector.
+
+**Prepare inputs**
+
+```bash
+# One file per conformer in a directory (same row order: flattened peptide×time)
+python prepareHDX.py -d hdx_predictions/ -o SimulatedHDX.txt
+
+# One distance file per conformer (rows = crosslinks, same order as xl_restraints.dat)
+python prepareXLMS.py -d xl_distances/ -o SimulatedXLdistances.txt
+```
+
+`hdx_exp.dat`: two columns `uptake sigma` per observation.  
+`xl_restraints.dat`: `res_i res_j z [d_max] [tau]` (`z=1` observed link; default `d_max=30`, `tau=3` Å).
+
+**Run inference**
+
+```bash
+# SAXS + HDX + XL
+python fullBayesianMultimodal.py \
+  -p weights.txt -f structures.txt \
+  -e simulated.dat -s SimulatedIntensities.txt \
+  -H hdx_exp.dat -S SimulatedHDX.txt \
+  -X xl_restraints.dat -D SimulatedXLdistances.txt \
+  -i 2000 -c 4 -j 4
+
+# HDX only, or XL only (same -p priors)
+python fullBayesianMultimodal.py -p weights.txt -H hdx_exp.dat -S SimulatedHDX.txt
+python fullBayesianMultimodal.py -p weights.txt -X xl_restraints.dat -D SimulatedXLdistances.txt
+python fullBayesianMultimodal.py -p weights.txt -X xl_restraints.dat -D SimulatedXLdistances.txt --xl-fp-mixture
+```
+
+XL satisfaction uses a soft logistic in linker distance: ensemble probability  
+`p_sat = sum_k w_k * sigmoid((d_max - d_k) / tau)` with `z_l ~ Bernoulli(p_sat)`.
+
 ### Using chemical shift data
 1. In order to use chemical shift data, one needs to install SHIFTX2. This can be done by following instructions at:
 [SHIFTX2](http://www.shiftx2.ca/download.html). This requires running python 2.6 or later, which won't work with

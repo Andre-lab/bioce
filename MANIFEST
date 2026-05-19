@@ -7,6 +7,13 @@ psisloo.py
 setup.py
 stan_models.py
 stan_utility.py
-statistics.py
+bioce_statistics.py
 variationalBayesian.py
+fullBayesianMultimodal.py
+multimodal_io.py
+prepareHDX.py
+prepareXLMS.py
+bioce_pipeline.py
+structure_observables.py
+app.py
 vbw_sc.i

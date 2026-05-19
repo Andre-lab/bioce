@@ -6,6 +6,9 @@ channels:
 - intel
 dependencies:
 - seaborn
+- biopython
+- pandas
+- streamlit
 - clang
 - openmp
 - swig

@@ -15,7 +15,7 @@ import psisloo
 import stan_utility
 import stan_run
 
-from statistics import (
+from bioce_statistics import (
     calculateChiCrysol,
     calculateChemShiftsChi,
     JensenShannonDiv,

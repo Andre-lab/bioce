@@ -1,0 +1,3 @@
+# res_i res_j z d_max tau
+12 48 1 30 3
+20 55 1 30 3

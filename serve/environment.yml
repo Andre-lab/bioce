@@ -1,0 +1,16 @@
+name: bioce-serve
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - matplotlib
+  - pandas
+  - biopython
+  - gsl
+  - clang
+  - cxx-compiler
+  - pip
+  - pip:
+      - "pystan>=3.9,<4"
+      - streamlit>=1.28
