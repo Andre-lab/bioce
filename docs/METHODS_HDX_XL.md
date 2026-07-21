@@ -92,7 +92,8 @@ Software: Python 3, NumPy, Stan/PyStan 3 (httpstan backend), BioPython for PDB p
 
 | Step | Script | Output |
 |------|--------|--------|
-| HDX simulated matrix | `prepareHDX.py` | `SimulatedHDX.txt` (rows = observations, columns = conformers) |
+| HDX simulated matrix (SASA proxy or external) | `structure_observables.py` / `prepareHDX.py` | `SimulatedHDX.txt` (rows = observations, columns = conformers) |
+| HDX simulated matrix (HDXer kinetics) | `runHDXerEnsemble.py`, `convertHDXer.py` | `SimulatedHDX.txt` from [HDXer](https://github.com/Lucy-Forrest-Lab/HDXer) `calc_hdx` outputs |
 | XL distance matrix | `prepareXLMS.py` | `SimulatedXLdistances.txt` |
 | Inference | `fullBayesianMultimodal.py` | Posterior samples, weight plots |
 
@@ -119,7 +120,7 @@ These metrics are diagnostic summaries; formal model comparison (e.g. Bayes fact
 
 ## Limitations
 
-1. **HDX:** The default structure-to-uptake mapping uses mean peptide SASA, not hydrogen-exchange kinetics, LC-MS peak integration, or condition-specific Weibull/logistic models (cf. Crook et al., J. Proteome Res. 2023). Users requiring kinetic HDX models should supply precomputed `SimulatedHDX.txt` from external tools.
+1. **HDX:** The default structure-to-uptake mapping uses mean peptide SASA, not hydrogen-exchange kinetics, LC-MS peak integration, or condition-specific Weibull/logistic models (cf. Crook et al., J. Proteome Res. 2023). For kinetic predictions, use `runHDXerEnsemble.py` with [HDXer](https://github.com/Lucy-Forrest-Lab/HDXer) or supply precomputed `SimulatedHDX.txt` via `prepareHDX.py`.
 2. **XL:** Distances use Cα (or fallback) pairs, not full linker chemistry or atom-specific crosslinker geometry. There is no explicit model for undetected crosslinks beyond omitting them from the restraint list.
 3. **Ensemble selection:** Variational Bayesian model selection (`variationalBayesian.py`) has not been extended to multimodal HDX/XL likelihoods; users may pre-filter conformers with SAXS-only VB before multimodal inference.
 

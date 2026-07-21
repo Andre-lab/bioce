@@ -134,12 +134,21 @@ SAXS from PDB requires **FoXS** or **Pepsi-SAXS** on `PATH`. HDX and XL use **Bi
 
 ### HDX-MS and XL-MS (multimodal inference)
 
+Full **Materials and Methods** text for the HDX and XL extensions: [docs/METHODS_HDX_XL.md](docs/METHODS_HDX_XL.md).  
+**Workflow diagrams:** [docs/WORKFLOW.md](docs/WORKFLOW.md).  
+**PRIDE HDX → bioce (nsp7–11, PXD033698):** [docs/HDX_PXD033698_nsp7-11.md](docs/HDX_PXD033698_nsp7-11.md), `convertHDXWorkbench.py` (experimental), and `runHDXerEnsemble.py` / `convertHDXer.py` ([HDXer](https://github.com/Lucy-Forrest-Lab/HDXer) simulated uptake).  
+**PRIDE XL → bioce (nsp7–11, PXD033748):** [docs/XL_PXD033748.md](docs/XL_PXD033748.md), `convertXLCSM.py`, and `serve/examples/nsp7-11_xl_restraints.txt`.
+
 Ensemble-averaged HDX uptake and probabilistic XL-MS distance restraints can be combined with SAXS (or used alone) via `fullBayesianMultimodal.py`. Per-conformer observables must be precomputed (e.g. protection factors or Cα distances); Stan multiplies independent likelihoods over a shared `simplex` weight vector.
 
 **Prepare inputs**
 
 ```bash
-# One file per conformer in a directory (same row order: flattened peptide×time)
+# HDXer kinetic predictions (recommended for Yadav-style HDX; see docs/HDX_PXD033698_nsp7-11.md)
+python runHDXerEnsemble.py pdb_ensemble/ --peptides hdx_peptides.txt --exp hdx_exp.txt \
+  -o hdxer_calc/ --simulated SimulatedHDX.txt
+
+# Or one file per conformer in a directory (same row order: flattened peptide×time)
 python prepareHDX.py -d hdx_predictions/ -o SimulatedHDX.txt
 
 # One distance file per conformer (rows = crosslinks, same order as xl_restraints.dat)

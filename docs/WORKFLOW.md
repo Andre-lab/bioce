@@ -2,7 +2,7 @@
 
 End-to-end flow for Bayesian ensemble inference with SAXS, HDX-MS, and/or XL-MS. The same logic runs via **CLI** (`fullBayesianMultimodal.py`) or the **Streamlit app** (`app.py` → `bioce_pipeline.py`).
 
-See also: [METHODS_HDX_XL.md](METHODS_HDX_XL.md) for equations and [README.md](../README.md) for usage commands.
+See also: [METHODS_HDX_XL.md](METHODS_HDX_XL.md) for equations, [HDX_PXD033698_nsp7-11.md](HDX_PXD033698_nsp7-11.md) for PRIDE HDX mapping, [XL_PXD033748.md](XL_PXD033748.md) for PRIDE XL mapping, and [README.md](../README.md) for usage commands.
 
 ---
 

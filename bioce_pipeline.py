@@ -120,9 +120,18 @@ def prepare_from_pdbs(
         uptake, sigma, pep_idx = parse_hdx_experimental(
             config.hdx_exp_lines, len(peptides)
         )
-        hdx_exp_path = config.work_dir / "hdx" / "hdx_exp.dat"
-        hdx_exp_path.parent.mkdir(parents=True, exist_ok=True)
+        hdx_dir = config.work_dir / "hdx"
+        hdx_dir.mkdir(parents=True, exist_ok=True)
+        hdx_exp_path = hdx_dir / "hdx_exp.dat"
         write_hdx_experimental(uptake, sigma, hdx_exp_path)
+        if config.hdx_peptide_lines:
+            (hdx_dir / "hdx_peptides.txt").write_text(
+                "\n".join(config.hdx_peptide_lines) + "\n"
+            )
+        if config.hdx_exp_lines:
+            (hdx_dir / "hdx_exp_timeseries.txt").write_text(
+                "\n".join(config.hdx_exp_lines) + "\n"
+            )
         sim_h, _ = generate_hdx_matrix(
             paths, peptides, config.work_dir / "hdx", pep_indices=pep_idx
         )
@@ -237,10 +246,22 @@ def run_inference(
 
         if has_hdx:
             from multimodal_io import read_hdx_experimental
+
             tu, _ = read_hdx_experimental(str(artifacts["hdx_exp"]))
             sim_h = np.genfromtxt(artifacts["sim_hdx"])
-            pred = sim_h.T @ result.bayesian_weights
+            pred = sim_h @ result.bayesian_weights
             result.hdx_rmse = float(np.sqrt(np.mean((tu - pred) ** 2)))
+
+            hdx_pep_path = work / "hdx" / "hdx_peptides.txt"
+            hdx_exp_src = work / "hdx" / "hdx_exp_timeseries.txt"
+            if hdx_pep_path.exists() and hdx_exp_src.exists():
+                from hdx_plots import load_hdx_dataset, load_predictions_from_sim, save_all_hdx_plots
+
+                hdx_ds = load_hdx_dataset(hdx_pep_path, hdx_exp_src)
+                load_predictions_from_sim(hdx_ds, sim_h, result.bayesian_weights)
+                hdx_plot_dir = work / "hdx_plots"
+                for key, path in save_all_hdx_plots(hdx_ds, hdx_plot_dir).items():
+                    plots["hdx_{}".format(key)] = path
 
         if has_xl and "p_sat" in fit:
             psat = np.asarray(fit["p_sat"])

@@ -107,7 +107,7 @@ with st.expander("File format help"):
         """
 - **SAXS**: three columns `q`, `I`, `error` (same as bioce `fullBayesian.py`).
 - **HDX peptides**: `chain start end` per line (1-based residue numbers).
-- **HDX data**: `uptake sigma` per peptide, or `pep_idx time uptake sigma` for time series.
+- **HDX data**: `uptake sigma` per peptide (single time), flattened `uptake sigma` for peptide×time series, or `pep_idx time uptake sigma`.
 - **XL**: `z=1` if the crosslink was observed. Distances are computed as Cα–Cα from each PDB.
 - **HDX prediction** uses mean peptide SASA (Shrake–Rupley) as a solvent-exposure proxy—not full HDX kinetics.
         """
@@ -194,6 +194,13 @@ if run:
         st.pyplot(fig)
         plt.close(fig)
 
+        hdx_plot_keys = [k for k in result.plots if k.startswith("hdx_") and str(result.plots[k]).endswith(".png")]
+        if hdx_plot_keys:
+            st.subheader("HDX-MS diagnostics")
+            for key in sorted(hdx_plot_keys):
+                caption = key.replace("hdx_", "").replace("_", " ").title()
+                st.image(str(result.plots[key]), caption=caption)
+
         if "saxs_fit" in result.plots:
             st.subheader("SAXS fit")
             curve = np.genfromtxt(result.plots["saxs_fit"])
@@ -215,7 +222,7 @@ if run:
             plt.close(fig2)
 
         for key, path in result.plots.items():
-            if path.suffix == ".png":
+            if path.suffix == ".png" and not key.startswith("hdx_"):
                 st.image(str(path), caption=key)
 
         if "xl_psat" in result.tables:

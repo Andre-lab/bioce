@@ -49,6 +49,27 @@ def test_observables_xl_hdx(mini_pdbs, tmp_path):
     assert sim_h.shape == (2, 2)
 
 
+def test_hdx_weighted_prediction_shape():
+    """SimulatedHDX is (n_obs, n_struct); weights multiply columns."""
+    sim_h = np.array([[0.2, 0.8], [0.3, 0.7], [0.4, 0.6]])
+    weights = np.array([0.25, 0.75])
+    pred = sim_h @ weights
+    assert pred.shape == (3,)
+    assert pred[0] == pytest.approx(0.2 * 0.25 + 0.8 * 0.75)
+
+
+def test_parse_hdx_flattened_time_series():
+    from structure_observables import parse_hdx_experimental
+
+    n_pep, n_time = 3, 7
+    lines = ["{:.3f} {:.3f}".format(0.1 * i, 0.05) for i in range(n_pep * n_time)]
+    uptake, sigma, pep_idx = parse_hdx_experimental(lines, n_pep)
+    assert uptake.shape[0] == n_pep * n_time
+    assert pep_idx is not None
+    assert list(pep_idx[:n_time]) == [0] * n_time
+    assert list(pep_idx[n_time : 2 * n_time]) == [1] * n_time
+
+
 def test_pipeline_hdx_xl_inference(mini_pdbs, tmp_path):
     pytest.importorskip("stan")
     pytest.importorskip("Bio.PDB")

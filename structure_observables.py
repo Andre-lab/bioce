@@ -77,23 +77,75 @@ def _run_foxs(pdb_path: Path, exp_path: Path, work_dir: Path) -> List[float]:
     return intensities
 
 
-def _run_pepsi(pdb_path: Path, exp_path: Path) -> np.ndarray:
+def _pepsi_output_stem(pdb_path: Path, exp_path: Path) -> str:
+    return "{}-{}".format(pdb_path.stem, exp_path.stem)
+
+
+def _find_pepsi_output(pdb_path: Path, exp_path: Path, *search_dirs: Path) -> Tuple[Path, Path]:
+    """Pepsi-SAXS writes ``{pdb_stem}-{exp_stem}.fit`` (and .log) to the process cwd."""
+    stem = _pepsi_output_stem(pdb_path, exp_path)
+    fit_name = stem + ".fit"
+    log_name = stem + ".log"
+    seen = []
+    for directory in search_dirs:
+        if directory is None:
+            continue
+        directory = Path(directory)
+        key = str(directory.resolve())
+        if key in seen:
+            continue
+        seen.append(key)
+        fit_file = directory / fit_name
+        log_file = directory / log_name
+        if fit_file.exists() and log_file.exists():
+            return fit_file, log_file
+    raise FileNotFoundError(
+        "Pepsi-SAXS output not found (looked for {} and {} in {}). "
+        "Ensure Pepsi-SAXS completed successfully.".format(
+            fit_name, log_name, ", ".join(seen) or "no directories"
+        )
+    )
+
+
+def _run_pepsi(pdb_path: Path, exp_path: Path, work_cwd: Optional[Path] = None) -> np.ndarray:
+    work_cwd = Path(work_cwd) if work_cwd is not None else exp_path.parent
+    work_cwd.mkdir(parents=True, exist_ok=True)
     cmd = (
         "Pepsi-SAXS --dp_min 0 --dp_max 0 --dp_N 1 --r0_min_factor 1 "
         "--r0_max_factor 1 --r0_N 1 {} {}".format(pdb_path, exp_path)
     )
-    proc = Popen(shlex.split(cmd), stdout=PIPE, shell=False)
-    proc.wait()
-    fit_file = Path(str(pdb_path)[:-4] + "-" + str(exp_path)[:-3] + "fit")
-    if not fit_file.exists():
-        fit_file = pdb_path.parent / fit_file.name
+    proc = Popen(
+        shlex.split(cmd),
+        stdout=PIPE,
+        stderr=PIPE,
+        cwd=str(work_cwd),
+        shell=False,
+    )
+    stdout, stderr = proc.communicate()
+    if proc.returncode != 0:
+        err = (stderr or stdout or b"").decode(errors="replace").strip()
+        raise RuntimeError(
+            "Pepsi-SAXS failed (exit {}): {}".format(proc.returncode, err or cmd)
+        )
+    fit_file, log_path = _find_pepsi_output(
+        pdb_path,
+        exp_path,
+        work_cwd,
+        exp_path.parent,
+        pdb_path.parent,
+        Path.cwd(),
+    )
     data = np.genfromtxt(fit_file, skip_header=6)
     intensity = data[:, 3]
-    log_path = Path(str(pdb_path)[:-4] + "-" + str(exp_path)[:-3] + "log")
-    log_line = log_path.read_text().splitlines()[62]
-    if not log_line.startswith("Scaling"):
-        raise RuntimeError("Pepsi-SAXS scaling line not found in log")
-    scale = float(log_line.split(":")[1])
+    log_lines = log_path.read_text().splitlines()
+    scaling_line = None
+    for line in log_lines:
+        if "Scaling factor" in line:
+            scaling_line = line
+            break
+    if scaling_line is None:
+        raise RuntimeError("Pepsi-SAXS scaling factor not found in {}".format(log_path))
+    scale = float(scaling_line.split(":")[-1])
     return intensity / scale
 
 
@@ -116,7 +168,7 @@ def generate_saxs_matrix(
             columns.append(_run_foxs(pdb, exp_copy, pdb.parent))
     elif _pepsi_on_path():
         backend = "Pepsi-SAXS"
-        columns = [_run_pepsi(pdb, exp_copy) for pdb in pdb_paths]
+        columns = [_run_pepsi(pdb, exp_copy, work_cwd=out_dir) for pdb in pdb_paths]
     else:
         raise RuntimeError(
             "Neither FoXS nor Pepsi-SAXS found on PATH. "
@@ -258,6 +310,8 @@ def parse_hdx_experimental(
     """
     Formats:
       uptake sigma  (n_peptides lines, single time point)
+      uptake sigma  (n_peptides * n_times lines, flattened time series;
+                     peptide-major, time-minor — same order as SimulatedHDX.txt)
       pep_idx time uptake sigma  (multiple time points; pep_idx 0-based)
     Returns (uptake, sigma, pep_indices) where pep_indices is None for single-time.
     """
@@ -271,11 +325,18 @@ def parse_hdx_experimental(
         raise ValueError("No HDX experimental data.")
     arr = np.asarray(rows)
     if arr.shape[1] == 2:
-        if arr.shape[0] != n_peptides:
-            raise ValueError(
-                "Expected {} peptide uptake rows, got {}".format(n_peptides, arr.shape[0])
+        n_obs = arr.shape[0]
+        if n_obs == n_peptides:
+            return arr[:, 0], arr[:, 1], None
+        if n_obs > n_peptides and n_obs % n_peptides == 0:
+            n_times = n_obs // n_peptides
+            pep_indices = np.repeat(np.arange(n_peptides), n_times)
+            return arr[:, 0], arr[:, 1], pep_indices
+        raise ValueError(
+            "Expected {} peptide uptake rows (or {} × n_times flattened), got {}".format(
+                n_peptides, n_peptides, n_obs
             )
-        return arr[:, 0], arr[:, 1], None
+        )
     if arr.shape[1] >= 4:
         order = np.lexsort((arr[:, 1], arr[:, 0]))
         arr = arr[order]
