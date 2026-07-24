@@ -22,6 +22,7 @@ from bioce_statistics import (
     calculateScale,
     core_shell_model,
 )
+from multimodal_io import prepare_saxs_likelihood_inputs
 from stan_models import stan_code
 
 
@@ -153,6 +154,7 @@ def execute_stan(experimental, simulated, priors, iterations, chains, njobs):
     :return:
     """
     print("Starting SAXS inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {
         "sim_curves": simulated,
         "target_curve": experimental[:, 1],
@@ -372,8 +374,8 @@ if __name__ == "__main__":
     priors = read_file_safe(options.priors_file)
     # Initialize stan model
     if options.diff_spectra:
-        # Even distribution of priors
-        priors = np.ones(number_of_states + 1) * 1.0 / (number_of_states + 1)
+        # Dirichlet α_k = 1 (uniform on the simplex)
+        priors = np.ones(number_of_states + 1)
         file_names = np.append(file_names, "diff")
     iteration_folder = "iteration_" + str(options.iteration)
     # previous_iteration_folder = 'iteration_' + str(options.iteration-1)

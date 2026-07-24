@@ -130,7 +130,7 @@ streamlit run app.py
 
 Upload PDBs (or zip), experimental SAXS / HDX / XL files, and run inference. See `serve/SERVE.md` for Docker deployment on [SciLifeLab Serve](https://serve.scilifelab.se/docs/).
 
-SAXS from PDB requires **FoXS** or **Pepsi-SAXS** on `PATH`. HDX and XL use **BioPython** (peptide SASA proxy and Cα distances).
+SAXS from PDB uses **[pyausaxs](https://pypi.org/project/pyausaxs/)** by default (`pip install pyausaxs`); **FoXS** or **Pepsi-SAXS** on `PATH` are optional fallbacks. HDX and XL use **BioPython** (peptide SASA proxy and Cα distances).
 
 ### HDX-MS and XL-MS (multimodal inference)
 
@@ -227,4 +227,4 @@ gpSmoothing script will produce a set of weights for each specie and save them t
 This file can be used as a input for next iterations 
 
 ## Webserver
-[Webserver](webserver.md) coming up soon!
+See [Streamlit web app (SciLifeLab Serve)](#streamlit-web-app-scilifelab-serve) above and `serve/SERVE.md`.

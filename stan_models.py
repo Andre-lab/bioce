@@ -10,7 +10,7 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
 }
 
 model {
@@ -18,6 +18,7 @@ model {
   vector[n_measures] pred_curve;
   alphas = priors;
   weights ~ dirichlet(alphas);
+  scale ~ lognormal(0, 1);
   pred_curve = sim_curves * weights * scale;
   target_curve ~ normal(pred_curve, target_errors);
 }
@@ -40,7 +41,7 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
 }
 
 model {
@@ -50,6 +51,7 @@ model {
   vector[n_structures] alphas;
   alphas = priors;
   weights ~ dirichlet(alphas);
+  scale ~ lognormal(0, 1);
   pred_saxs = sim_saxs * weights * scale;
   pred_css = sim_css * weights;
   target_saxs ~ normal(pred_saxs, target_saxserr);
@@ -72,7 +74,7 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
   real<lower=0> boltzmann_shift;
 }
 
@@ -82,6 +84,7 @@ model {
   boltzmann_shift ~ uniform(0,300);
   alphas = exp(-1.717472947*(boltzmann_shift+energy_priors));
   weights ~ dirichlet(alphas);
+  scale ~ lognormal(0, 1);
   pred_curve = sim_curves * weights * scale;
   target_curve ~ normal(pred_curve, target_errors);
 }
@@ -104,7 +107,7 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
   real<lower=0> boltzmann_shift;
 }
 
@@ -116,6 +119,7 @@ model {
   boltzmann_shift ~ uniform(0,300);
   alphas = exp(-1.717472947*(boltzmann_shift+energy_priors));
   weights ~ dirichlet(alphas);
+  scale ~ lognormal(0, 1);
   pred_saxs = sim_saxs * weights * scale;
   pred_css = sim_css * weights;
   for (i in 1:m_measures) {
@@ -240,13 +244,14 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
 }
 
 model {
   vector[n_measures] pred_saxs;
   vector[n_hdx] pred_hdx;
   weights ~ dirichlet(priors);
+  scale ~ lognormal(0, 1);
   pred_saxs = sim_saxs * weights * scale;
   pred_hdx = sim_hdx * weights;
   target_saxs ~ normal(pred_saxs, target_saxserr);
@@ -271,13 +276,14 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
 }
 
 model {
   vector[n_measures] pred_saxs;
   real p_sat;
   weights ~ dirichlet(priors);
+  scale ~ lognormal(0, 1);
   pred_saxs = sim_saxs * weights * scale;
   target_saxs ~ normal(pred_saxs, target_saxserr);
   for (l in 1:n_xl) {
@@ -308,7 +314,7 @@ data {
 
 parameters {
   simplex[n_structures] weights;
-  real scale;
+  real<lower=0> scale;
 }
 
 model {
@@ -316,6 +322,7 @@ model {
   vector[n_hdx] pred_hdx;
   real p_sat;
   weights ~ dirichlet(priors);
+  scale ~ lognormal(0, 1);
   pred_saxs = sim_saxs * weights * scale;
   pred_hdx = sim_hdx * weights;
   target_saxs ~ normal(pred_saxs, target_saxserr);

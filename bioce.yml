@@ -15,5 +15,6 @@ dependencies:
 - gsl
 - pip:
   - "pystan>=3.9,<4"
+  - "pyausaxs>=1.1"
   - pandas
   - git+https://github.com/emblsaxs/sasciftools.git

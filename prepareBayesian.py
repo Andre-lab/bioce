@@ -47,7 +47,7 @@ def generate_scattering_profiles(dir_name, exp_file):
 	number_of_structures = len(int_dict.keys())
 
 	for count in int_dict.keys():
-		weights.write(str(1.0/number_of_structures)+" ")
+		weights.write("1.0 ")
 		structure_list.write(name_dict[count]+" ")
 	structure_list.write("\n")
 	weights.write("\n")

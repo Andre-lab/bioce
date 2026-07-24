@@ -1,7 +1,7 @@
 """
 Compute SAXS, HDX, and XL-MS observables from PDB conformers.
 
-SAXS: FoXS (preferred) or Pepsi-SAXS if available on PATH.
+SAXS: pyausaxs (default), else FoXS or Pepsi-SAXS if available on PATH.
 HDX: peptide mean relative SASA (Shrake–Rupley) as a protection proxy.
 XL: Cα–Cα distances for residue pairs in the restraint list.
 """
@@ -11,11 +11,39 @@ import os
 import shlex
 import shutil
 import zipfile
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from subprocess import PIPE, Popen
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+
+@dataclass
+class SaxsCalcOptions:
+    """Tunable parameters for SAXS profile calculators."""
+
+    # pyausaxs (see https://github.com/AUSAXS/pyAUSAXS/blob/master/examples/1_debye_scattering.py)
+    ausaxs_exv: str = "grid"
+    ausaxs_hydrate: bool = True
+    ausaxs_implicit_hydrogens: bool = True
+    # Pepsi-SAXS (defaults freeze solvent params for ensemble consistency)
+    pepsi_hydrate: bool = False
+    pepsi_expansion_order: Optional[int] = None
+    pepsi_dp_min: float = 0.03
+    pepsi_dp_max: float = 0.03
+    pepsi_dp_n: int = 1
+    pepsi_r0_min_factor: float = 1.0
+    pepsi_r0_max_factor: float = 1.0
+    pepsi_r0_n: int = 1
+    # FoXS c1/c2 fit ranges (CLI defaults)
+    foxs_min_c1: float = 0.99
+    foxs_max_c1: float = 1.05
+    foxs_min_c2: float = -2.0
+    foxs_max_c2: float = 4.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
 
 try:
     from Bio.PDB import PDBParser, ShrakeRupley
@@ -24,7 +52,17 @@ try:
 except ImportError:
     _HAS_BIOPYTHON = False
 
+try:
+    import pyausaxs as _pyausaxs  # noqa: F401
+    _HAS_PYAUSAXS = True
+except Exception:
+    _HAS_PYAUSAXS = False
+
 PDBParser_instance = PDBParser(QUIET=True) if _HAS_BIOPYTHON else None
+
+
+def _ausaxs_available() -> bool:
+    return _HAS_PYAUSAXS
 
 
 def _foxs_on_path() -> bool:
@@ -33,6 +71,63 @@ def _foxs_on_path() -> bool:
 
 def _pepsi_on_path() -> bool:
     return shutil.which("Pepsi-SAXS") is not None
+
+
+_SAXS_BACKEND_ALIASES = {
+    "ausaxs": "ausaxs",
+    "pyausaxs": "ausaxs",
+    "foxs": "foxs",
+    "pepsi": "pepsi",
+    "pepsi-saxs": "pepsi",
+}
+
+_SAXS_BACKEND_LABELS = {
+    "ausaxs": "pyausaxs",
+    "foxs": "FoXS",
+    "pepsi": "Pepsi-SAXS",
+}
+
+
+def _saxs_backend_available() -> bool:
+    return _ausaxs_available() or _foxs_on_path() or _pepsi_on_path()
+
+
+def _normalize_saxs_backend(name: str) -> str:
+    key = name.strip().lower()
+    if key not in _SAXS_BACKEND_ALIASES:
+        raise ValueError(
+            "SAXS backend must be one of ausaxs, foxs, pepsi (got {!r})".format(name)
+        )
+    return _SAXS_BACKEND_ALIASES[key]
+
+
+def list_available_saxs_backends() -> List[Tuple[str, str]]:
+    """Return ``(key, label)`` pairs for installed SAXS calculators (preferred order)."""
+    available: List[Tuple[str, str]] = []
+    if _ausaxs_available():
+        available.append(("ausaxs", _SAXS_BACKEND_LABELS["ausaxs"]))
+    if _foxs_on_path():
+        available.append(("foxs", _SAXS_BACKEND_LABELS["foxs"]))
+    if _pepsi_on_path():
+        available.append(("pepsi", _SAXS_BACKEND_LABELS["pepsi"]))
+    return available
+
+
+def _requested_saxs_backend(
+    explicit: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Resolve SAXS backend key.
+
+    Priority: ``explicit`` argument, then ``BIOCE_SAXS_BACKEND`` env, else ``None``
+    (caller picks the first available backend).
+    """
+    if explicit is not None and str(explicit).strip():
+        return _normalize_saxs_backend(str(explicit))
+    raw = os.environ.get("BIOCE_SAXS_BACKEND", "").strip().lower()
+    if not raw:
+        return None
+    return _normalize_saxs_backend(raw)
 
 
 def extract_pdbs(uploaded, dest_dir: Path) -> List[Path]:
@@ -58,8 +153,88 @@ def extract_pdbs(uploaded, dest_dir: Path) -> List[Path]:
     return paths
 
 
-def _run_foxs(pdb_path: Path, exp_path: Path, work_dir: Path) -> List[float]:
-    cmd = "foxs {} {}".format(pdb_path, exp_path)
+def _load_experimental_q(exp_path: Path) -> np.ndarray:
+    """Return q column from a three-column SAXS .dat file."""
+    data = np.loadtxt(exp_path)
+    if data.ndim != 2 or data.shape[1] < 1:
+        raise ValueError(
+            "Experimental SAXS file must have columns q, I, error: {}".format(exp_path)
+        )
+    return np.asarray(data[:, 0], dtype=float)
+
+
+def _run_ausaxs(
+    pdb_path: Path,
+    exp_path: Path,
+    options: Optional[SaxsCalcOptions] = None,
+) -> np.ndarray:
+    """
+    Compute theoretical I(q) with pyausaxs Debye scattering (no per-structure fit).
+
+    Follows the upstream example:
+    https://github.com/AUSAXS/pyAUSAXS/blob/master/examples/1_debye_scattering.py
+
+    Profiles are evaluated on the experimental q-grid with shared solvent settings
+    across the ensemble so Stan can reweight and fit a single scale.
+    """
+    import pyausaxs as ausaxs
+
+    options = options or SaxsCalcOptions()
+    try:
+        ausaxs.set_output_callback(lambda _line: None)
+    except Exception:
+        pass
+
+    exv_name = (options.ausaxs_exv or "grid").strip().lower()
+    try:
+        exv_model = ausaxs.ExvModel(exv_name)
+    except Exception as exc:
+        raise ValueError(
+            "Unknown pyausaxs EXV model {!r}; use simple, fraser, grid, or none".format(
+                options.ausaxs_exv
+            )
+        ) from exc
+    ausaxs.settings.exv(exv_model)
+    ausaxs.settings.molecule(implicit_hydrogens=bool(options.ausaxs_implicit_hydrogens))
+
+    q = _load_experimental_q(exp_path)
+    mol = ausaxs.create_molecule(str(pdb_path))
+    if options.ausaxs_hydrate:
+        mol.hydrate()
+    if exv_name == "none":
+        _q_out, intensity = mol.debye_raw(q)
+    else:
+        _q_out, intensity = mol.debye(q)
+    intensity = np.asarray(intensity, dtype=float)
+    if intensity.shape[0] != q.shape[0]:
+        raise RuntimeError(
+            "pyausaxs returned {} intensities for {} q-points".format(
+                intensity.shape[0], q.shape[0]
+            )
+        )
+    if not np.all(np.isfinite(intensity)):
+        raise RuntimeError("pyausaxs produced non-finite intensities for {}".format(pdb_path))
+    return intensity
+
+
+def _run_foxs(
+    pdb_path: Path,
+    exp_path: Path,
+    work_dir: Path,
+    options: Optional[SaxsCalcOptions] = None,
+) -> List[float]:
+    options = options or SaxsCalcOptions()
+    cmd = (
+        "foxs --min_c1 {min_c1} --max_c1 {max_c1} "
+        "--min_c2 {min_c2} --max_c2 {max_c2} {pdb} {exp}".format(
+            min_c1=options.foxs_min_c1,
+            max_c1=options.foxs_max_c1,
+            min_c2=options.foxs_min_c2,
+            max_c2=options.foxs_max_c2,
+            pdb=pdb_path,
+            exp=exp_path,
+        )
+    )
     proc = Popen(shlex.split(cmd), stdout=PIPE, cwd=str(work_dir), shell=False)
     proc.wait()
     out_name = pdb_path.stem + "_" + exp_path.name
@@ -107,15 +282,66 @@ def _find_pepsi_output(pdb_path: Path, exp_path: Path, *search_dirs: Path) -> Tu
     )
 
 
-def _run_pepsi(pdb_path: Path, exp_path: Path, work_cwd: Optional[Path] = None) -> np.ndarray:
+def _parse_pepsi_scaling_factor(log_path: Path) -> float:
+    """Return Pepsi 'Scaling factor between the intensities' from a .log file."""
+    for line in log_path.read_text().splitlines():
+        if "Scaling factor" not in line or ":" not in line:
+            continue
+        raw = line.rsplit(":", 1)[-1].strip()
+        try:
+            scale = float(raw)
+        except ValueError as exc:
+            raise RuntimeError(
+                "Could not parse Pepsi-SAXS scaling factor from {!r} in {}".format(
+                    line, log_path
+                )
+            ) from exc
+        if not np.isfinite(scale) or abs(scale) < 1e-300:
+            raise RuntimeError(
+                "Pepsi-SAXS returned a non-usable scaling factor ({}) in {}. "
+                "Try a non-zero hydration contrast (dp) or check the PDB.".format(
+                    scale, log_path
+                )
+            )
+        return scale
+    raise RuntimeError("Pepsi-SAXS scaling factor not found in {}".format(log_path))
+
+
+def _run_pepsi(
+    pdb_path: Path,
+    exp_path: Path,
+    work_cwd: Optional[Path] = None,
+    options: Optional[SaxsCalcOptions] = None,
+) -> np.ndarray:
+    options = options or SaxsCalcOptions()
     work_cwd = Path(work_cwd) if work_cwd is not None else exp_path.parent
     work_cwd.mkdir(parents=True, exist_ok=True)
-    cmd = (
-        "Pepsi-SAXS --dp_min 0 --dp_max 0 --dp_N 1 --r0_min_factor 1 "
-        "--r0_max_factor 1 --r0_N 1 {} {}".format(pdb_path, exp_path)
-    )
+    parts = [
+        "Pepsi-SAXS",
+        "--dp_min",
+        str(options.pepsi_dp_min),
+        "--dp_max",
+        str(options.pepsi_dp_max),
+        "--dp_N",
+        str(int(options.pepsi_dp_n)),
+        "--r0_min_factor",
+        str(options.pepsi_r0_min_factor),
+        "--r0_max_factor",
+        str(options.pepsi_r0_max_factor),
+        "--r0_N",
+        str(int(options.pepsi_r0_n)),
+    ]
+    if options.pepsi_hydrate:
+        parts.append("-hyd")
+    if options.pepsi_expansion_order is not None:
+        parts.extend(["-n", str(int(options.pepsi_expansion_order))])
+    # Resolve paths: Pepsi runs with cwd=work_cwd, so relative PDB paths break.
+    pdb_path = Path(pdb_path).resolve()
+    exp_path = Path(exp_path).resolve()
+    parts.extend([str(pdb_path), str(exp_path)])
+    cmd = " ".join(parts)
     proc = Popen(
-        shlex.split(cmd),
+        parts,
         stdout=PIPE,
         stderr=PIPE,
         cwd=str(work_cwd),
@@ -136,49 +362,107 @@ def _run_pepsi(pdb_path: Path, exp_path: Path, work_cwd: Optional[Path] = None) 
         Path.cwd(),
     )
     data = np.genfromtxt(fit_file, skip_header=6)
-    intensity = data[:, 3]
-    log_lines = log_path.read_text().splitlines()
-    scaling_line = None
-    for line in log_lines:
-        if "Scaling factor" in line:
-            scaling_line = line
-            break
-    if scaling_line is None:
-        raise RuntimeError("Pepsi-SAXS scaling factor not found in {}".format(log_path))
-    scale = float(scaling_line.split(":")[-1])
-    return intensity / scale
+    if data.ndim != 2 or data.shape[1] < 4:
+        raise RuntimeError(
+            "Unexpected Pepsi-SAXS .fit layout in {} (need ≥4 columns)".format(fit_file)
+        )
+    # Column 3 is I_fit = c * I_theor; undo Pepsi's fit scale for Stan.
+    intensity = np.asarray(data[:, 3], dtype=float) / _parse_pepsi_scaling_factor(log_path)
+    if not np.all(np.isfinite(intensity)):
+        raise RuntimeError(
+            "Pepsi-SAXS produced non-finite intensities for {}".format(pdb_path)
+        )
+    if float(np.max(np.abs(intensity))) < 1e-300:
+        raise RuntimeError(
+            "Pepsi-SAXS intensity is ~0 for {}. "
+            "Frozen dp=0 can suppress contrast; try a small non-zero dp.".format(pdb_path)
+        )
+    return intensity
+
+
+def _normalize_saxs_columns(sim: np.ndarray) -> np.ndarray:
+    """
+    Divide each structure column by max|I| so intensities are O(1).
+
+    Using max|I| (not I(q_min)) avoids amplifying curves when the first q-point
+    is near a node or small relative to the rest of the profile.
+    """
+    sim = np.asarray(sim, dtype=float)
+    if sim.ndim != 2 or sim.shape[0] == 0:
+        raise ValueError("SAXS matrix must be 2-D with at least one q-point")
+    if not np.all(np.isfinite(sim)):
+        bad = int(np.size(sim) - np.isfinite(sim).sum())
+        raise RuntimeError(
+            "SAXS matrix contains {} non-finite values; check the calculator output".format(
+                bad
+            )
+        )
+    ref = np.max(np.abs(sim), axis=0)
+    if np.any(ref < 1e-300):
+        raise RuntimeError(
+            "Near-zero SAXS matrix columns {}; cannot normalize".format(
+                np.where(ref < 1e-300)[0].tolist()
+            )
+        )
+    return sim / ref
 
 
 def generate_saxs_matrix(
     pdb_paths: Sequence[Path],
     experimental_path: Path,
     out_dir: Path,
+    backend: Optional[str] = None,
+    options: Optional[SaxsCalcOptions] = None,
 ) -> Tuple[Path, Path, Path, np.ndarray]:
     """
     Write SimulatedIntensities.txt, weights.txt, structures.txt; return paths + matrix.
+
+    ``backend`` may be ``ausaxs``, ``foxs``, or ``pepsi``. When omitted, uses
+    ``BIOCE_SAXS_BACKEND`` or the first available calculator.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     exp_copy = out_dir / experimental_path.name
     shutil.copy(experimental_path, exp_copy)
+    options = options or SaxsCalcOptions()
 
-    if _foxs_on_path():
-        backend = "FoXS"
+    requested = _requested_saxs_backend(backend)
+    if requested is None:
+        available = list_available_saxs_backends()
+        if not available:
+            raise RuntimeError(
+                "No SAXS backend available. Install pyausaxs (pip install pyausaxs), "
+                "or put FoXS / Pepsi-SAXS on PATH."
+            )
+        requested = available[0][0]
+
+    if requested == "ausaxs":
+        if not _ausaxs_available():
+            raise RuntimeError("Selected SAXS backend pyausaxs is not installed")
+        backend_name = "pyausaxs"
+        columns = [_run_ausaxs(pdb, exp_copy, options=options) for pdb in pdb_paths]
+    elif requested == "foxs":
+        if not _foxs_on_path():
+            raise RuntimeError("Selected SAXS backend FoXS was not found on PATH")
+        backend_name = "FoXS"
         columns = []
         for pdb in pdb_paths:
-            columns.append(_run_foxs(pdb, exp_copy, pdb.parent))
-    elif _pepsi_on_path():
-        backend = "Pepsi-SAXS"
-        columns = [_run_pepsi(pdb, exp_copy, work_cwd=out_dir) for pdb in pdb_paths]
+            columns.append(_run_foxs(pdb, exp_copy, pdb.parent, options=options))
+    elif requested == "pepsi":
+        if not _pepsi_on_path():
+            raise RuntimeError("Selected SAXS backend Pepsi-SAXS was not found on PATH")
+        backend_name = "Pepsi-SAXS"
+        columns = [
+            _run_pepsi(pdb, exp_copy, work_cwd=out_dir, options=options)
+            for pdb in pdb_paths
+        ]
     else:
-        raise RuntimeError(
-            "Neither FoXS nor Pepsi-SAXS found on PATH. "
-            "Install ATSAS FoXS or Pepsi-SAXS for SAXS simulation."
-        )
+        raise RuntimeError("Unknown SAXS backend: {!r}".format(requested))
 
-    sim = np.column_stack(columns)
+    sim = _normalize_saxs_columns(np.column_stack(columns))
     names = [p.stem for p in pdb_paths]
     n = len(names)
-    priors = np.full(n, 1.0 / n)
+    # Dirichlet α_k = 1 (uniform); α < 1 favours sparse corner modes.
+    priors = np.ones(n)
 
     sim_path = out_dir / "SimulatedIntensities.txt"
     weights_path = out_dir / "weights.txt"
@@ -188,7 +472,11 @@ def generate_saxs_matrix(
     with open(names_path, "w") as handle:
         handle.write(" ".join(names) + "\n")
 
-    (out_dir / "saxs_backend.txt").write_text(backend)
+    (out_dir / "saxs_backend.txt").write_text(backend_name)
+    (out_dir / "saxs_options.txt").write_text(
+        "\n".join("{}={}".format(k, v) for k, v in sorted(options.to_dict().items()))
+        + "\n"
+    )
     return sim_path, weights_path, names_path, sim
 
 

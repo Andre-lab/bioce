@@ -21,6 +21,7 @@ from fullBayesianMultimodal import (
     execute_stan_xl,
 )
 from structure_observables import (
+    SaxsCalcOptions,
     extract_pdbs,
     generate_hdx_matrix,
     generate_saxs_matrix,
@@ -42,6 +43,8 @@ class PipelineConfig:
     chains: int = 2
     njobs: int = 2
     saxs_experimental: Optional[Path] = None
+    saxs_backend: Optional[str] = None
+    saxs_options: Optional[SaxsCalcOptions] = None
     hdx_peptide_lines: Optional[List[str]] = None
     hdx_exp_lines: Optional[List[str]] = None
     xl_restraint_lines: Optional[List[str]] = None
@@ -67,7 +70,12 @@ def _read_experimental_saxs(path: Path) -> np.ndarray:
 
 
 def _uniform_priors(n: int) -> np.ndarray:
-    return np.full(n, 1.0 / n)
+    """Dirichlet concentration α_k = 1 (uniform on the simplex).
+
+    Values α < 1 (e.g. 1/n) favour sparse corner solutions and often leave
+    short multi-chain runs stuck in different modes (bimodal pooled histograms).
+    """
+    return np.ones(n)
 
 
 def prepare_from_pdbs(
@@ -95,7 +103,11 @@ def prepare_from_pdbs(
         if not config.saxs_experimental:
             raise ValueError("SAXS experimental file required.")
         sim_p, w_p, n_p, _ = generate_saxs_matrix(
-            paths, config.saxs_experimental, config.work_dir / "saxs"
+            paths,
+            config.saxs_experimental,
+            config.work_dir / "saxs",
+            backend=config.saxs_backend,
+            options=config.saxs_options,
         )
         artifacts["sim_saxs"] = sim_p
         artifacts["priors"] = w_p

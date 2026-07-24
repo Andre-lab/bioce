@@ -19,7 +19,7 @@ flowchart TB
   end
 
   subgraph prep [Per-conformer observables]
-    FoXS["FoXS / Pepsi-SAXS"]
+    FoXS["pyausaxs / FoXS / Pepsi-SAXS"]
     SASA["Peptide SASA\nShrake-Rupley"]
     CAdist["C-alpha distances"]
     SimSAXS["SimulatedIntensities.txt"]

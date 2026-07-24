@@ -14,6 +14,7 @@ import stan_utility
 from bioce_statistics import JensenShannonDiv, mean_for_weights
 from multimodal_io import (
     check_sim_matrix,
+    prepare_saxs_likelihood_inputs,
     read_hdx_experimental,
     read_matrix,
     read_xl_restraints,
@@ -81,6 +82,7 @@ def execute_stan_xl(xl_restraints, sim_xl, priors, iterations, chains, njobs, us
 def execute_stan_saxs_hdx(
     experimental, simulated, hdx_exp, sim_hdx, priors, iterations, chains, njobs
 ):
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     target_hdx, target_hdxerr = read_hdx_experimental(hdx_exp)
     sim_h = read_matrix(sim_hdx)
     check_sim_matrix(sim_h, target_hdx.size, "HDX")
@@ -117,6 +119,7 @@ def execute_stan_saxs_xl(
     chains,
     njobs,
 ):
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     xl_obs, d_max, tau = read_xl_restraints(xl_restraints)
     sim_x = read_matrix(sim_xl)
     check_sim_matrix(sim_x, xl_obs.size, "XL")
@@ -155,6 +158,7 @@ def execute_stan_saxs_hdx_xl(
     chains,
     njobs,
 ):
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     target_hdx, target_hdxerr = read_hdx_experimental(hdx_exp)
     xl_obs, d_max, tau = read_xl_restraints(xl_restraints)
     sim_h = read_matrix(sim_hdx)

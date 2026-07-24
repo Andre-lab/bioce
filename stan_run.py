@@ -40,9 +40,21 @@ def build_and_sample(
     import stan
 
     num_warmup, num_samples = iterations_to_warmup_and_samples(iterations)
-    posterior = stan.build(
-        model_code, data=data, random_seed=random_seed
-    )
+    try:
+        posterior = stan.build(
+            model_code, data=data, random_seed=random_seed
+        )
+    except ValueError as exc:
+        # PyStan masks httpstan crashes (e.g. missing `stanc`) as a simdjson TAPE_ERROR.
+        err = str(exc)
+        if "TAPE_ERROR" in err or "improper structure" in err:
+            raise RuntimeError(
+                "Stan model build failed (httpstan returned a non-JSON error). "
+                "Often this means the `stanc` binary is missing from httpstan — "
+                "install pystan from pip (not conda-forge). "
+                "Original error: {}".format(err)
+            ) from exc
+        raise
     base_kwargs = {
         "num_chains": int(chains),
         "num_warmup": num_warmup,

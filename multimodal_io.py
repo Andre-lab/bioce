@@ -26,6 +26,55 @@ def read_matrix(path: str, dtype="float64") -> np.ndarray:
     return np.genfromtxt(path, dtype=dtype)
 
 
+def prepare_saxs_likelihood_inputs(
+    experimental: np.ndarray,
+    simulated: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Rescale experimental and simulated SAXS so Stan's intensity ``scale`` is O(1).
+
+    Each simulated column is divided by its max |I|; experimental I and σ are
+    divided by max |I_exp|. Prevents ``pred → ±inf`` during HMC when calculator
+    intensities span many orders of magnitude (pyausaxs / Pepsi / FoXS).
+    """
+    experimental = np.asarray(experimental, dtype=float).copy()
+    simulated = np.asarray(simulated, dtype=float)
+    if experimental.ndim != 2 or experimental.shape[1] < 3:
+        raise ValueError("Experimental SAXS must have columns q, I, error")
+    if simulated.ndim == 1:
+        simulated = simulated.reshape(-1, 1)
+    if simulated.ndim != 2:
+        raise ValueError("Simulated SAXS must be a 2-D matrix")
+    if simulated.shape[0] != experimental.shape[0]:
+        raise ValueError(
+            "SAXS q-point count mismatch: experimental {} vs simulated {}".format(
+                experimental.shape[0], simulated.shape[0]
+            )
+        )
+    if not np.all(np.isfinite(simulated)):
+        raise RuntimeError("Simulated SAXS contains non-finite values")
+    if not np.all(np.isfinite(experimental[:, 1:3])):
+        raise RuntimeError("Experimental SAXS I/σ contains non-finite values")
+
+    col_ref = np.max(np.abs(simulated), axis=0)
+    if np.any(col_ref < 1e-300):
+        raise RuntimeError(
+            "Near-zero simulated SAXS columns {}; cannot normalize".format(
+                np.where(col_ref < 1e-300)[0].tolist()
+            )
+        )
+    simulated = simulated / col_ref
+
+    i_ref = float(np.max(np.abs(experimental[:, 1])))
+    if i_ref < 1e-300:
+        raise RuntimeError("Experimental SAXS intensity is ~0; cannot normalize")
+    experimental[:, 1] = experimental[:, 1] / i_ref
+    experimental[:, 2] = experimental[:, 2] / i_ref
+    # Keep errors usable for normal_lpdf (σ > 0).
+    experimental[:, 2] = np.maximum(experimental[:, 2], 1e-12)
+    return experimental, simulated
+
+
 def read_hdx_experimental(path: str) -> tuple[np.ndarray, np.ndarray]:
     """Return (uptake, sigma) vectors."""
     data = read_matrix(path)

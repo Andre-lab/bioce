@@ -23,7 +23,7 @@ def process_pdbs_with_experimental(pdb_list, experimental_file):
     errors = None
     for pdb_file in pdb_list:
         cmd_line = (
-            "Pepsi-SAXS --dp_min 0 --dp_max 0 --dp_N 1 --r0_min_factor 1 --r0_max_factor 1 --r0_N 1 "
+            "Pepsi-SAXS --dp_min 0.03 --dp_max 0.03 --dp_N 1 --r0_min_factor 1 --r0_max_factor 1 --r0_N 1 "
             + pdb_file.strip("\n")
             + " "
             + experimental_file
@@ -77,9 +77,9 @@ def generate_weights(pdb_list):
     out = open("weights.txt", "w")
     files = read_file_safe(pdb_list, 0, "unicode")
     len_models = len(files)
-    fwght = 1.0 / (len_models)
+    # Dirichlet α_k = 1 (uniform on the simplex)
     for i in range(len_models):
-        out.write(str(fwght) + " ")
+        out.write("1.0 ")
     out.close()
 
 

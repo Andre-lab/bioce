@@ -16,6 +16,7 @@ import stan_utility
 import stan_run
 
 from bioce_statistics import calculateChiCrysol, calculateChemShiftsChi, JensenShannonDiv, waic, mean_for_weights, me_log_lik
+from multimodal_io import prepare_saxs_likelihood_inputs
 from stan_models import stan_code, stan_code_CS, stan_code_EP, stan_code_EP_CS, \
     psisloo_quanities, posterior_predict_quanities
 
@@ -31,6 +32,7 @@ def execute_stan(experimental, simulated, priors, iterations, chains, njobs):
     :return:
     """
     print("Starting SAXS inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {"sim_curves": simulated,
             "target_curve": experimental[:,1],
             "target_errors": experimental[:,2],
@@ -69,6 +71,7 @@ def execute_stan_EP(experimental, simulated, priors, iterations, chains, njobs):
     :return:
     """
     print("Starting SAXS+EP inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {"sim_curves": simulated,
             "target_curve": experimental[:,1],
             "target_errors": experimental[:,2],
@@ -105,6 +108,7 @@ def execute_stan_EP_CS(experimental, simulated, priors,
     :return:
     """
     print("Starting SAXS+CS+EP inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {"sim_saxs": simulated,
             "target_saxs": experimental[:,1],
             "target_saxserr": experimental[:,2],
@@ -146,6 +150,7 @@ def execute_stan_CS(experimental, simulated, priors,
     :return:
     """
     print("Starting SAXS+CS inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {"sim_saxs": simulated,
             "target_saxs": experimental[:,1],
             "target_saxserr": experimental[:,2],
@@ -183,6 +188,7 @@ def execute_bws(experimental, simulated, priors, file_names, threshold,
     :return:
     """
 
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     sim_curves = simulated
     target_curve = experimental[:,1]
     target_errors = experimental[:,2]
@@ -316,6 +322,8 @@ def calculate_stats(fit, experimental, simulated, cs_simulated=None,
     :param fit:
     :return:
     """
+    # Same rescaling as Stan likelihood so posterior ``scale`` is consistent.
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     weights_draws = np.asarray(fit["weights"])
     if weights_draws.ndim == 1:
         weights_draws = weights_draws.reshape(1, -1)
