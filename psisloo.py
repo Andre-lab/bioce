@@ -80,11 +80,11 @@ def psisloo(log_likelihood):
     and approximate Leave-One-Out cross-validation (LOO).
     
     Takes as input an ndarray of posterior log likelihood terms [ p( y_i | theta^s ) ]
-        per observation unit.
+    per observation unit (rows = posterior draws, cols = observations).
 
-        e.x. if using pystan:
+    Example with PyStan 3 (``import stan``)::
 
-        loosummary = stanity.psisloo(stan_fit.extract()['log_lik'])
+        loosummary = psisloo.psisloo(stan_fit["loglikes"].T)
 
     Returns a Psisloo object. Useful methods such as print_summary() & plot().
 

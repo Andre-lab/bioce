@@ -9,21 +9,20 @@ __email__ = "Wojciech.Potrzebowski@biochemistry.lu.se"
 
 import os
 import optparse
-import pickle
 
 import numpy as np
-import pystan
 import psisloo
-import matplotlib.pyplot as plt
 import stan_utility
+import stan_run
 
-from statistics import (
+from bioce_statistics import (
     calculateChiCrysol,
     calculateChemShiftsChi,
     JensenShannonDiv,
     calculateScale,
     core_shell_model,
 )
+from multimodal_io import prepare_saxs_likelihood_inputs
 from stan_models import stan_code
 
 
@@ -155,6 +154,7 @@ def execute_stan(experimental, simulated, priors, iterations, chains, njobs):
     :return:
     """
     print("Starting SAXS inference")
+    experimental, simulated = prepare_saxs_likelihood_inputs(experimental, simulated)
     stan_dat = {
         "sim_curves": simulated,
         "target_curve": experimental[:, 1],
@@ -164,14 +164,8 @@ def execute_stan(experimental, simulated, priors, iterations, chains, njobs):
         "priors": priors,
     }
 
-    # sm = pystan.StanModel(model_code=stan_code+psisloo_quanities)
-    sm = pystan.StanModel(model_code=stan_code)
-    fit = sm.sampling(
-        data=stan_dat,
-        iter=iterations,
-        chains=chains,
-        n_jobs=njobs,
-        sample_file="saved_samples.txt",
+    fit = stan_run.build_and_sample(
+        stan_code, stan_dat, iterations, chains, njobs=njobs
     )
 
     # initial_values = [{"weight[0]":0.05, "weight[1]":0.1, "weight[2]":0.15,
@@ -202,24 +196,19 @@ def calculate_stats(
     # la = fit.extract(permuted=True)  # return a dictionary of arrays
     # mu = la['weights']
 
-    ## return an array of three dimensions: iterations, chains, parameters
-    results_array = fit.extract(permuted=False, inc_warmup=False)
+    weights_draws = np.asarray(fit["weights"])
+    if weights_draws.ndim == 1:
+        weights_draws = weights_draws.reshape(1, -1)
+    n_struct = np.shape(simulated)[1]
+    weights_draws = weights_draws[:n_struct, :]
+    n_draws = weights_draws.shape[1]
+    bayesian_weights = weights_draws.mean(axis=1)
 
-    nsamples = 0
     jsd_sum = 0.0
-    bayesian_weights = np.zeros(np.shape(simulated)[1])
-    for iteration in results_array:
-        for parameters in iteration:
-            current_weights = parameters[: np.shape(simulated)[1]]
-            bayesian_weights += current_weights
-            nsamples += 1
-    bayesian_weights = bayesian_weights / nsamples
-
-    for iteration in results_array:
-        for parameters in iteration:
-            current_weights = parameters[: np.shape(simulated)[1]]
-            jsd_sum += JensenShannonDiv(current_weights, bayesian_weights)
-    jsd = np.sqrt(jsd_sum / nsamples)
+    for j in range(n_draws):
+        current_weights = weights_draws[:, j]
+        jsd_sum += JensenShannonDiv(current_weights, bayesian_weights)
+    jsd = np.sqrt(jsd_sum / n_draws)
 
     crysol_chi2 = calculateChiCrysol(
         np.dot(bayesian_weights, np.transpose(simulated)),
@@ -385,15 +374,9 @@ if __name__ == "__main__":
     priors = read_file_safe(options.priors_file)
     # Initialize stan model
     if options.diff_spectra:
-        # Even distribution of priors
-        priors = np.ones(number_of_states + 1) * 1.0 / (number_of_states + 1)
+        # Dirichlet α_k = 1 (uniform on the simplex)
+        priors = np.ones(number_of_states + 1)
         file_names = np.append(file_names, "diff")
-    # Pickling for teh first time compilation
-    sm = pystan.StanModel(model_code=stan_code)
-    # with open('model.pkl', 'wb') as f:
-    #    pickle.dump(sm, f)
-    # sm = pickle.load(open('model.pkl', 'rb'))
-
     iteration_folder = "iteration_" + str(options.iteration)
     # previous_iteration_folder = 'iteration_' + str(options.iteration-1)
     if os.path.exists(iteration_folder) == False:
@@ -403,8 +386,6 @@ if __name__ == "__main__":
     #    fout.write(name + ', ')
     # fout.write('jsd, chi2\n')
     # List of experiemntal files to scan over
-
-    stan_initialized = False
 
     # TODO: For each frame load diff file and combine it with simulated
     # What to do with CTD simulated?
@@ -452,8 +433,6 @@ if __name__ == "__main__":
         # TODO: Priors should be defined as a matrix and defined for specific matrix
         stan_dat = {
             "sim_curves": full_simulated,
-            # "ctd_curves" : ctd_simulated,
-            "qvector": qvector,
             "target_curve": experimental[:, 1],
             "target_errors": target_errors,
             "n_measures": np.shape(experimental)[0],
@@ -461,8 +440,13 @@ if __name__ == "__main__":
             "priors": priors_i,
         }
 
-        fit = sm.sampling(
-            data=stan_dat, iter=iterations, chains=chains, n_jobs=njobs, refresh=-1
+        fit = stan_run.build_and_sample(
+            stan_code,
+            stan_dat,
+            iterations,
+            chains,
+            njobs=njobs,
+            show_progress=False,
         )
 
         print(fit)

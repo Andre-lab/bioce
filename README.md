@@ -32,6 +32,27 @@ python variationalBayesian.py –-help
 ```
 If you see no errors but options menu pops up, you are good to go.
 
+### PyStan 3 (full Bayesian inference)
+
+Complete Bayesian sampling (`fullBayesian.py`, `fullBayesianTR.py`) uses **PyStan 3**:
+install the **`pystan`** package from pip (inside the activated conda env the `bioce.yml` `pip` section already requests `pystan>=3.9,<4`). In code this appears as **`import stan`** (not `import pystan`). See the [PyStan upgrading guide](https://pystan.readthedocs.io/en/latest/upgrading.html).
+
+**Platforms:** PyStan 3 is supported on **Linux and macOS** only (not Windows).
+
+**Smoke test** (checks that `stan` compiles and samples, and that `stan_run` / `stan_utility` run):
+
+```bash
+pip install pytest
+cd /path/to/bioce
+python -m pytest tests/test_pystan_smoke.py -q
+```
+
+The first test only checks **warmup vs sampling split** logic and passes without PyStan. The other two tests **compile and sample** a tiny model; if `pystan` is missing they are **skipped** (pytest exit code 0). With PyStan installed, all three tests should pass.
+
+Some httpstan builds reject sampler options such as ``parallel_chains`` or ``show_progress``; ``stan_run.build_and_sample`` then retries with only ``num_chains``, ``num_warmup``, and ``num_samples`` (parallelism and progress follow backend defaults).
+
+`pytest.ini` in the repo root sets `pythonpath = .` so `stan_run` imports work without installing the package.
+
 ## Problems with installation on OSX 10.14 (Mojave)
 There is a known issue with xcode installation on OSX 10.14 (Mojave)
 If you see the following error:
@@ -98,6 +119,65 @@ which graphically ilustrated distribution of population weights (shown below) an
 3. Script also returns text file containing Q vector, experimental intensity,
 model intensity and experimental error.
 
+### Streamlit web app (SciLifeLab Serve)
+
+A browser UI runs the full PDB → observables → Stan pipeline:
+
+```bash
+pip install streamlit biopython "pystan>=3.9,<4"
+streamlit run app.py
+```
+
+Upload PDBs (or zip), experimental SAXS / HDX / XL files, and run inference. See `serve/SERVE.md` for Docker deployment on [SciLifeLab Serve](https://serve.scilifelab.se/docs/).
+
+SAXS from PDB uses **[pyausaxs](https://pypi.org/project/pyausaxs/)** by default (`pip install pyausaxs`); **FoXS** or **Pepsi-SAXS** on `PATH` are optional fallbacks. HDX and XL use **BioPython** (peptide SASA proxy and Cα distances).
+
+### HDX-MS and XL-MS (multimodal inference)
+
+Full **Materials and Methods** text for the HDX and XL extensions: [docs/METHODS_HDX_XL.md](docs/METHODS_HDX_XL.md).  
+**Workflow diagrams:** [docs/WORKFLOW.md](docs/WORKFLOW.md).  
+**PRIDE HDX → bioce (nsp7–11, PXD033698):** [docs/HDX_PXD033698_nsp7-11.md](docs/HDX_PXD033698_nsp7-11.md), `convertHDXWorkbench.py` (experimental), and `runHDXerEnsemble.py` / `convertHDXer.py` ([HDXer](https://github.com/Lucy-Forrest-Lab/HDXer) simulated uptake).  
+**PRIDE XL → bioce (nsp7–11, PXD033748):** [docs/XL_PXD033748.md](docs/XL_PXD033748.md), `convertXLCSM.py`, and `serve/examples/nsp7-11_xl_restraints.txt`.
+
+Ensemble-averaged HDX uptake and probabilistic XL-MS distance restraints can be combined with SAXS (or used alone) via `fullBayesianMultimodal.py`. Per-conformer observables must be precomputed (e.g. protection factors or Cα distances); Stan multiplies independent likelihoods over a shared `simplex` weight vector.
+
+**Prepare inputs**
+
+```bash
+# HDXer kinetic predictions (recommended for Yadav-style HDX; see docs/HDX_PXD033698_nsp7-11.md)
+python runHDXerEnsemble.py pdb_ensemble/ --peptides hdx_peptides.txt --exp hdx_exp.txt \
+  -o hdxer_calc/ --simulated SimulatedHDX.txt
+
+# Or one file per conformer in a directory (same row order: flattened peptide×time)
+python prepareHDX.py -d hdx_predictions/ -o SimulatedHDX.txt
+
+# One distance file per conformer (rows = crosslinks, same order as xl_restraints.dat)
+python prepareXLMS.py -d xl_distances/ -o SimulatedXLdistances.txt
+```
+
+`hdx_exp.dat`: two columns `uptake sigma` per observation.  
+`xl_restraints.dat`: `res_i res_j z [d_max] [tau]` (`z=1` observed link; default `d_max=30`, `tau=3` Å).
+
+**Run inference**
+
+```bash
+# SAXS + HDX + XL
+python fullBayesianMultimodal.py \
+  -p weights.txt -f structures.txt \
+  -e simulated.dat -s SimulatedIntensities.txt \
+  -H hdx_exp.dat -S SimulatedHDX.txt \
+  -X xl_restraints.dat -D SimulatedXLdistances.txt \
+  -i 2000 -c 4 -j 4
+
+# HDX only, or XL only (same -p priors)
+python fullBayesianMultimodal.py -p weights.txt -H hdx_exp.dat -S SimulatedHDX.txt
+python fullBayesianMultimodal.py -p weights.txt -X xl_restraints.dat -D SimulatedXLdistances.txt
+python fullBayesianMultimodal.py -p weights.txt -X xl_restraints.dat -D SimulatedXLdistances.txt --xl-fp-mixture
+```
+
+XL satisfaction uses a soft logistic in linker distance: ensemble probability  
+`p_sat = sum_k w_k * sigmoid((d_max - d_k) / tau)` with `z_l ~ Bernoulli(p_sat)`.
+
 ### Using chemical shift data
 1. In order to use chemical shift data, one needs to install SHIFTX2. This can be done by following instructions at:
 [SHIFTX2](http://www.shiftx2.ca/download.html). This requires running python 2.6 or later, which won't work with
@@ -147,4 +227,4 @@ gpSmoothing script will produce a set of weights for each specie and save them t
 This file can be used as a input for next iterations 
 
 ## Webserver
-[Webserver](webserver.md) coming up soon!
+See [Streamlit web app (SciLifeLab Serve)](#streamlit-web-app-scilifelab-serve) above and `serve/SERVE.md`.

@@ -1,0 +1,26 @@
+name: bioce-serve
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - matplotlib
+  - pandas
+  - seaborn
+  - biopython
+  - gsl
+  - clang
+  - cxx-compiler
+  - curl
+  - "streamlit>=1.28"
+  # httpstan (via pip pystan) still uses marshmallow's removed `missing=` kwarg
+  - "marshmallow>=3.10,<4"
+  # pystan imports pkg_resources (removed in setuptools 82+)
+  - "setuptools>=65,<81"
+  - pip
+  - pip:
+      # Install pystan from PyPI so httpstan ships the `stanc` binary.
+      # conda-forge httpstan is incomplete (no stanc) and breaks stan.build.
+      - "pystan>=3.9,<4"
+      # Default SAXS backend (manylinux x86_64 wheel; matches Serve amd64 image)
+      - "pyausaxs>=1.1"

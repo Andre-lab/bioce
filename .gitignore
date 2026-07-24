@@ -102,3 +102,7 @@ ENV/
 
 **/.DS_Store
 .idea/
+
+# Local / tool outputs
+*.fit
+*.docx
